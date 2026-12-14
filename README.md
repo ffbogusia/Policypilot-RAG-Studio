@@ -280,6 +280,22 @@ The project includes:
 
 Generated local artifacts such as `.cache/`, `.venv/`, and `.env` should not be committed.
 
+### Security scanning
+
+The security workflow runs independent Bandit source analysis and `pip-audit` dependency audit jobs on pushes and pull requests to `main`, and supports manual runs.
+The dependency audit uses Python 3.12 and resolves `requirements.txt`, including transitive dependencies.
+Known vulnerabilities or audit errors fail the job; strict mode also fails if any dependency cannot be collected. Findings are not ignored or automatically fixed.
+
+To run the dependency audit locally:
+
+```bash
+python -m pip install pip-audit
+python -m pip_audit --strict -r requirements.txt
+```
+
+The audit requires access to the package index and vulnerability service. It detects known dependency vulnerabilities, not every security issue or application-specific exploit.
+Dependencies are currently unpinned, so resolved versions and findings can change between runs and platforms.
+
 ## Roadmap
 
 Completed core areas:
