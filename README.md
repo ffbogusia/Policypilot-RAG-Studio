@@ -252,6 +252,7 @@ See:
 
 - [Architecture overview](docs/architecture.md)
 - [MCP integration](docs/mcp.md)
+- [AI security threat model](docs/security-threat-model.md)
 
 ## Responsible AI and safety notes
 
