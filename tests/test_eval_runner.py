@@ -1,3 +1,5 @@
+import pytest
+
 from eval.run_eval import (
     EvaluationCase,
     _answer_contains_all,
@@ -39,7 +41,12 @@ def test_answer_contains_all_is_case_insensitive() -> None:
     assert _answer_contains_all(answer, ["mfa", "PRIVILEGED"])
 
 
-def test_evaluate_answer_passes_when_source_and_terms_match() -> None:
+@pytest.mark.parametrize(
+    "grounding_status, passed", [("PASS", True), ("WARN", False), ("FAIL", False)]
+)
+def test_evaluate_answer_requires_passing_grounding(
+    grounding_status: str, passed: bool
+) -> None:
     case = EvaluationCase(
         id="q001",
         question="Do privileged users need MFA?",
@@ -58,7 +65,7 @@ def test_evaluate_answer_passes_when_source_and_terms_match() -> None:
                 "score": 0.9,
             }
         ],
-        grounding_status="PASS",
+        grounding_status=grounding_status,
         refusal=False,
         model_name="deterministic-fallback",
         debug={},
@@ -66,10 +73,69 @@ def test_evaluate_answer_passes_when_source_and_terms_match() -> None:
 
     result = evaluate_answer(case, answer_result)
 
-    assert result.passed is True
+    assert result.passed is passed
     assert result.source_match is True
     assert result.refusal_match is True
     assert result.must_contain_match is True
+
+
+@pytest.mark.parametrize(
+    "source_paths, answer, source_match, passed",
+    [
+        (
+            ["data/password_policy.md", "data\\incident_response.md"],
+            "Change it immediately and preserve relevant evidence.",
+            True,
+            True,
+        ),
+        (
+            ["data/password_policy.md"],
+            "Change it immediately and preserve relevant evidence.",
+            False,
+            False,
+        ),
+        (
+            ["data/password_policy.md", "data/archived_incident_response.md"],
+            "Change it immediately and preserve relevant evidence.",
+            False,
+            False,
+        ),
+        (
+            ["data/password_policy.md", "data/incident_response.md"],
+            "Change it immediately.",
+            True,
+            False,
+        ),
+    ],
+    ids=["all-sources", "missing-source", "similar-filename", "missing-content"],
+)
+def test_evaluate_answer_requires_all_expected_sources_and_content(
+    source_paths: list[str], answer: str, source_match: bool, passed: bool
+) -> None:
+    case = EvaluationCase(
+        id="q018",
+        question="How should I handle an exposed password and incident evidence?",
+        expected_source=["password_policy.md", "incident_response.md"],
+        expected_refusal=False,
+        must_contain=["change it immediately", "preserve relevant evidence"],
+    )
+    cited_chunk_ids = [f"chunk_{i}" for i in range(len(source_paths))]
+    answer_result = AnswerResult(
+        question=case.question,
+        answer=answer,
+        cited_chunk_ids=cited_chunk_ids,
+        sources=[
+            {"chunk_id": chunk_id, "source_path": path}
+            for chunk_id, path in zip(cited_chunk_ids, source_paths)
+        ],
+        grounding_status="PASS",
+        refusal=False,
+    )
+
+    result = evaluate_answer(case, answer_result)
+
+    assert result.source_match is source_match
+    assert result.passed is passed
 
 
 def test_evaluate_answer_supports_expected_refusal() -> None:

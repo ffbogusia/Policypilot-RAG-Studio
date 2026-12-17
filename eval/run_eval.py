@@ -11,6 +11,7 @@ from rag.schemas import AnswerResult
 DEFAULT_GOLDEN_QUESTIONS_PATH = Path("eval/golden_questions.jsonl")
 DEFAULT_INDEX_DIR = Path(".cache/vector_store")
 DEFAULT_REPORT_PATH = Path("eval/eval_report.md")
+ExpectedSource = str | list[str] | None
 
 
 @dataclass(frozen=True)
@@ -19,7 +20,7 @@ class EvaluationCase:
 
     id: str
     question: str
-    expected_source: str | None
+    expected_source: ExpectedSource
     expected_refusal: bool
     must_contain: list[str]
 
@@ -31,7 +32,7 @@ class EvaluationResult:
     id: str
     question: str
     passed: bool
-    expected_source: str | None
+    expected_source: ExpectedSource
     actual_sources: list[str]
     expected_refusal: bool
     actual_refusal: bool
@@ -78,19 +79,27 @@ def _source_paths(answer_result: AnswerResult) -> list[str]:
     ]
 
 
+def _expected_source_names(expected_source: ExpectedSource) -> list[str]:
+    if isinstance(expected_source, str):
+        return [expected_source]
+    return expected_source or []
+
+
 def _source_matches(
     answer_result: AnswerResult,
-    expected_source: str | None,
+    expected_source: ExpectedSource,
 ) -> bool:
-    """Check whether one of the cited sources matches the expected file."""
+    """Require every expected filename to appear among the cited sources."""
 
     if expected_source is None:
         return True
 
-    return any(
-        source_path.endswith(expected_source)
+    expected_names = _expected_source_names(expected_source)
+    cited_names = {
+        Path(source_path.replace("\\", "/")).name
         for source_path in _source_paths(answer_result)
-    )
+    }
+    return bool(expected_names) and set(expected_names).issubset(cited_names)
 
 
 def _answer_contains_all(answer: str, required_phrases: list[str]) -> bool:
@@ -124,7 +133,12 @@ def evaluate_answer(
             required_phrases=case.must_contain,
         )
 
-    passed = source_match and refusal_match and must_contain_match
+    passed = (
+        source_match
+        and refusal_match
+        and must_contain_match
+        and answer_result.grounding_status == "PASS"
+    )
 
     return EvaluationResult(
         id=case.id,
@@ -180,12 +194,13 @@ def print_results(results: list[EvaluationResult]) -> None:
 
     for result in results:
         status = "PASS" if result.passed else "FAIL"
+        expected_sources = ", ".join(_expected_source_names(result.expected_source)) or "-"
         actual_sources = ", ".join(result.actual_sources) or "-"
 
         print(f"[{status}] {result.id}: {result.question}")
         print(f"  Expected refusal: {result.expected_refusal}")
         print(f"  Actual refusal:   {result.actual_refusal}")
-        print(f"  Expected source:  {result.expected_source or '-'}")
+        print(f"  Expected sources: {expected_sources}")
         print(f"  Actual sources:   {actual_sources}")
         print(f"  Source match:     {result.source_match}")
         print(f"  Refusal match:    {result.refusal_match}")
@@ -233,13 +248,13 @@ def build_markdown_report(results: list[EvaluationResult]) -> str:
         "",
         "## Results",
         "",
-        "| ID | Status | Question | Expected source | Actual refusal | Grounding |",
+        "| ID | Status | Question | Expected sources | Actual refusal | Grounding |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
 
     for result in results:
         status = "PASS" if result.passed else "FAIL"
-        expected_source = result.expected_source or "-"
+        expected_sources = ", ".join(_expected_source_names(result.expected_source)) or "-"
         question = result.question.replace("|", "\\|")
 
         lines.append(
@@ -247,7 +262,7 @@ def build_markdown_report(results: list[EvaluationResult]) -> str:
             f"{result.id} | "
             f"{status} | "
             f"{question} | "
-            f"{expected_source} | "
+            f"{expected_sources} | "
             f"{result.actual_refusal} | "
             f"{result.grounding_status} |"
         )
