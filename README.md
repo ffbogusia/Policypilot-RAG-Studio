@@ -222,10 +222,12 @@ PolicyPilot includes a golden-question evaluation set.
 
 The evaluation checks whether:
 
-- the expected source document was retrieved
+- every expected source document was cited
 - refusal behavior matched expectations
 - required answer content appeared
-- the final answer passed grounding checks
+- the grounding checker returned `PASS`
+
+Each golden case may specify one expected source filename, a list of required filenames, or `null` when there is no source requirement. See the [evaluation report](eval/eval_report.md) for individual results.
 
 The quality gate can be run locally:
 
